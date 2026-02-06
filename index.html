@@ -6,20 +6,30 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>N-Queens Visualizer</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Babel allows the browser to understand .tsx files without a build step -->
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;900&display=swap');
     body {
       font-family: 'Inter', sans-serif;
       background-color: #020617;
       color: #f8fafc;
       margin: 0;
       padding: 0;
+      overflow-x: hidden;
     }
     ::-webkit-scrollbar { width: 6px; }
     ::-webkit-scrollbar-track { background: #0f172a; }
     ::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
+    
+    .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+    .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+    .custom-scrollbar::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 10px; }
+    
+    @keyframes fade-in {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-in { animation: fade-in 0.6s ease-out forwards; }
   </style>
 <script type="importmap">
 {
@@ -27,8 +37,8 @@
     "react": "https://esm.sh/react@19.2.4",
     "react-dom": "https://esm.sh/react-dom@19.2.4",
     "react-dom/client": "https://esm.sh/react-dom@19.2.4/client",
-    "react-dom/": "https://esm.sh/react-dom@19.2.4/",
-    "react/": "https://esm.sh/react@19.2.4/"
+    "react/": "https://esm.sh/react@^19.2.4/",
+    "react-dom/": "https://esm.sh/react-dom@^19.2.4/"
   }
 }
 </script>
@@ -36,21 +46,275 @@
 </head>
 <body>
   <div id="root"></div>
-  <!-- Using text/babel type to let Babel handle the .tsx extension -->
-  <script type="text/babel" data-type="module">
-    import React from 'react';
-    import { createRoot } from 'react-dom/client';
-    import App from './App.tsx';
 
-    const rootElement = document.getElementById('root');
-    if (rootElement) {
-      const root = createRoot(rootElement);
-      root.render(
-        <React.StrictMode>
-          <App />
-        </React.StrictMode>
-      );
+  <script type="text/babel" data-type="module">
+    import React, { useState, useEffect, useRef, useCallback } from 'react';
+    import { createRoot } from 'react-dom/client';
+
+    // --- LOGIC: Solver ---
+    function* solveNQueensGenerator(n) {
+      const board = Array.from({ length: n }, () => new Array(n).fill('.'));
+      const leftRow = new Array(n).fill(0);
+      const lowerDiagonal = new Array(2 * n - 1).fill(0);
+      const upperDiagonal = new Array(2 * n - 1).fill(0);
+
+      function* backtrack(col) {
+        if (col === n) {
+          const finalBoard = new Array(n).fill(-1);
+          for (let r = 0; r < n; r++) {
+            for (let c = 0; c < n; c++) {
+              if (board[r][c] === 'Q') finalBoard[r] = c;
+            }
+          }
+          yield { board: finalBoard, currentRow: -1, currentCol: col, status: 'success' };
+          return;
+        }
+
+        for (let row = 0; row < n; row++) {
+          const currentBoard = new Array(n).fill(-1);
+          for (let r = 0; r < n; r++) {
+            for (let c = 0; c < n; c++) {
+              if (board[r][c] === 'Q') currentBoard[r] = c;
+            }
+          }
+          currentBoard[row] = col;
+          yield { board: [...currentBoard], currentRow: row, currentCol: col, status: 'searching' };
+
+          if (leftRow[row] === 0 && lowerDiagonal[row + col] === 0 && upperDiagonal[n - 1 + col - row] === 0) {
+            board[row][col] = 'Q';
+            leftRow[row] = 1;
+            lowerDiagonal[row + col] = 1;
+            upperDiagonal[n - 1 + col - row] = 1;
+
+            yield* backtrack(col + 1);
+
+            board[row][col] = '.';
+            leftRow[row] = 0;
+            lowerDiagonal[row + col] = 0;
+            upperDiagonal[n - 1 + col - row] = 0;
+            yield { board: [...currentBoard], currentRow: row, currentCol: col, status: 'backtracking' };
+          } else {
+            yield { board: [...currentBoard], currentRow: row, currentCol: col, status: 'conflict' };
+          }
+        }
+      }
+      yield* backtrack(0);
     }
+
+    function findAllSolutions(n) {
+      const solutions = [];
+      const board = Array.from({ length: n }, () => new Array(n).fill('.'));
+      const leftRow = new Array(n).fill(0);
+      const lowerDiagonal = new Array(2 * n - 1).fill(0);
+      const upperDiagonal = new Array(2 * n - 1).fill(0);
+
+      function solve(col) {
+        if (col === n) {
+          const sol = new Array(n).fill(-1);
+          for (let r = 0; r < n; r++) {
+            for (let c = 0; c < n; c++) {
+              if (board[r][c] === 'Q') sol[r] = c;
+            }
+          }
+          solutions.push(sol);
+          return;
+        }
+        for (let row = 0; row < n; row++) {
+          if (leftRow[row] === 0 && lowerDiagonal[row + col] === 0 && upperDiagonal[n - 1 + col - row] === 0) {
+            board[row][col] = 'Q';
+            leftRow[row] = 1;
+            lowerDiagonal[row + col] = 1;
+            upperDiagonal[n - 1 + col - row] = 1;
+            solve(col + 1);
+            board[row][col] = '.';
+            leftRow[row] = 0;
+            lowerDiagonal[row + col] = 0;
+            upperDiagonal[n - 1 + col - row] = 0;
+          }
+        }
+      }
+      solve(0);
+      return solutions;
+    }
+
+    // --- COMPONENT: QueenIcon ---
+    const QueenIcon = ({ color = "currentColor", size = "80%" }) => (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="drop-shadow-md">
+        <path d="M12 2L9 7H15L12 2Z" fill={color}/>
+        <path d="M4 11L7 8L9 12L4 11Z" fill={color}/>
+        <path d="M20 11L17 8L15 12L20 11Z" fill={color}/>
+        <circle cx="4" cy="11" r="1.5" fill={color}/>
+        <circle cx="12" cy="2" r="1.5" fill={color}/>
+        <circle cx="20" cy="11" r="1.5" fill={color}/>
+        <path d="M5 21H19V18C19 16.8954 18.1046 16 17 16H7C5.89543 16 5 16.8954 5 18V21Z" fill={color}/>
+        <path d="M12 16L7 8H17L12 16Z" fill={color}/>
+      </svg>
+    );
+
+    // --- COMPONENT: Chessboard ---
+    const Chessboard = ({ n, queens, currentRow, currentCol, status }) => {
+      const cellSize = n > 10 ? 'w-8 h-8 md:w-10 md:h-10' : 'w-12 h-12 md:w-16 md:h-16';
+      const cells = [];
+      for (let row = 0; row < n; row++) {
+        for (let col = 0; col < n; col++) {
+          const isBlack = (row + col) % 2 === 1;
+          const hasQueen = queens[row] === col;
+          const isCurrentActive = currentRow === row && currentCol === col;
+          let cellBg = isBlack ? 'bg-slate-700' : 'bg-slate-500';
+          let queenColor = 'text-white';
+          let highlight = '';
+          let queenAnimation = 'scale-100 opacity-100';
+
+          if (status === 'success' && hasQueen) {
+            queenColor = 'text-emerald-400';
+            cellBg = isBlack ? 'bg-slate-800' : 'bg-slate-600';
+            highlight = 'ring-2 ring-emerald-500/50 ring-inset shadow-[0_0_15px_rgba(16,185,129,0.3)]';
+            queenAnimation = 'scale-110 animate-pulse';
+          } else if (hasQueen) {
+            if (isCurrentActive && status === 'conflict') {
+              queenColor = 'text-rose-400';
+              highlight = 'bg-rose-900/30 ring-2 ring-rose-500 ring-inset';
+            } else if (isCurrentActive && status === 'searching') {
+              queenColor = 'text-sky-400';
+              highlight = 'bg-sky-900/30 ring-2 ring-sky-400 ring-inset';
+            }
+          } else if (isCurrentActive && status === 'backtracking') {
+            highlight = 'bg-amber-500/20';
+          }
+
+          cells.push(
+            <div key={`${row}-${col}`} className={`${cellSize} relative flex items-center justify-center transition-all duration-300 ${cellBg} ${highlight} border-[0.5px] border-slate-900/20`}>
+              {hasQueen && (
+                <div className={`transition-all duration-300 ${queenAnimation} ${queenColor} flex items-center justify-center w-full h-full p-1`}>
+                  <QueenIcon />
+                </div>
+              )}
+            </div>
+          );
+        }
+      }
+      return (
+        <div className="grid gap-0 border-[6px] border-slate-800 shadow-2xl rounded-lg overflow-hidden ring-1 ring-slate-700" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
+          {cells}
+        </div>
+      );
+    };
+
+    // --- COMPONENT: App ---
+    const JAVA_CODE = `import java.util.*;\n\nclass Solution {\n    // ... Backtracking logic visualized here\n}`;
+
+    const App = () => {
+      const [n, setN] = useState(8);
+      const [boardState, setBoardState] = useState({ board: new Array(8).fill(-1), currentRow: -1, currentCol: -1, status: 'none' });
+      const [speed, setSpeed] = useState(450);
+      const [isSolving, setIsSolving] = useState(false);
+      const [solutions, setSolutions] = useState([]);
+      const [currentSolutionIndex, setCurrentSolutionIndex] = useState(-1);
+      const [elapsedTime, setElapsedTime] = useState(0);
+      
+      const generatorRef = useRef(null);
+      const timerRef = useRef(null);
+      const startTimeRef = useRef(null);
+
+      const reset = useCallback(() => {
+        setIsSolving(false);
+        if (timerRef.current) clearInterval(timerRef.current);
+        generatorRef.current = null;
+        startTimeRef.current = null;
+        setElapsedTime(0);
+        setBoardState({ board: new Array(n).fill(-1), currentRow: -1, currentCol: -1, status: 'none' });
+        setSolutions([]);
+        setCurrentSolutionIndex(-1);
+      }, [n]);
+
+      const startSolving = () => {
+        if (!generatorRef.current) {
+          generatorRef.current = solveNQueensGenerator(n);
+          startTimeRef.current = Date.now();
+        }
+        setIsSolving(true);
+      };
+
+      const stepForward = useCallback(() => {
+        if (!generatorRef.current) {
+          generatorRef.current = solveNQueensGenerator(n);
+          startTimeRef.current = Date.now();
+        }
+        const next = generatorRef.current.next();
+        if (startTimeRef.current) setElapsedTime(Date.now() - startTimeRef.current);
+        if (next.done) { setIsSolving(false); return; }
+        setBoardState(next.value);
+        if (next.value.status === 'success') {
+          const found = next.value.board;
+          setSolutions(prev => {
+            if (!prev.some(s => s.every((val, idx) => val === found[idx]))) return [...prev, found];
+            return prev;
+          });
+        }
+      }, [n]);
+
+      useEffect(() => {
+        if (isSolving) timerRef.current = window.setInterval(stepForward, 501 - speed);
+        else if (timerRef.current) clearInterval(timerRef.current);
+        return () => { if (timerRef.current) clearInterval(timerRef.current); };
+      }, [isSolving, speed, stepForward]);
+
+      return (
+        <div className="min-h-screen bg-slate-950 text-slate-100 p-4 lg:p-8 flex flex-col items-center">
+          <header className="max-w-7xl w-full text-center mb-8 animate-fade-in">
+            <h1 className="text-4xl md:text-6xl font-black bg-clip-text text-transparent bg-gradient-to-r from-sky-400 via-emerald-400 to-indigo-500 mb-2 tracking-tight">
+              N-Queens Visualizer
+            </h1>
+            <p className="text-slate-400 text-sm md:text-base font-medium">Real-time Backtracking Algorithm Visualization</p>
+          </header>
+
+          <div className="grid grid-cols-1 xl:grid-cols-4 gap-6 max-w-[1600px] w-full">
+            <section className="xl:col-span-3 flex flex-col items-center space-y-6">
+              <div className="w-full bg-slate-900/40 p-5 rounded-2xl border border-slate-800 backdrop-blur-sm grid grid-cols-1 md:grid-cols-2 gap-6 shadow-xl">
+                <div className="space-y-3">
+                  <label className="text-[10px] font-bold uppercase tracking-widest text-slate-500 flex justify-between">Board size <span>{n}×{n}</span></label>
+                  <input type="range" min="4" max="14" value={n} onChange={(e) => {setN(parseInt(e.target.value)); reset();}} className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-sky-400"/>
+                </div>
+                <div className="space-y-3">
+                  <label className="text-[10px] font-bold uppercase tracking-widest text-slate-500 flex justify-between">Speed <span>{501-speed}ms</span></label>
+                  <input type="range" min="10" max="500" value={speed} onChange={(e) => setSpeed(parseInt(e.target.value))} className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-emerald-400"/>
+                </div>
+              </div>
+
+              <div className="relative p-3 bg-slate-900/40 rounded-xl border border-slate-800 shadow-2xl">
+                <Chessboard n={n} queens={boardState.board} currentRow={boardState.currentRow} currentCol={boardState.currentCol} status={boardState.status} />
+              </div>
+
+              <div className="flex flex-wrap justify-center gap-3 w-full">
+                <button onClick={() => setIsSolving(!isSolving)} className={`flex-1 min-w-[140px] py-3 px-6 rounded-xl font-black text-xs uppercase tracking-widest transition-all ${isSolving ? 'bg-rose-500' : 'bg-emerald-500 text-slate-950'}`}>
+                  {isSolving ? 'Pause' : 'Visualize'}
+                </button>
+                <button onClick={stepForward} disabled={isSolving} className="py-3 px-6 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold text-xs uppercase tracking-widest disabled:opacity-30">Step</button>
+                <button onClick={reset} className="py-3 px-6 bg-slate-900 hover:bg-slate-800 text-slate-400 rounded-xl font-bold text-xs uppercase tracking-widest">Reset</button>
+              </div>
+            </section>
+
+            <section className="bg-slate-900/60 p-5 rounded-2xl border border-slate-800 shadow-2xl flex flex-col h-full max-h-[700px]">
+              <h3 className="font-bold uppercase tracking-widest text-[10px] text-emerald-400 mb-4">Analytics</h3>
+              <div className="space-y-3 mb-4">
+                <div className="bg-slate-950/50 p-3 rounded-xl border border-slate-800 flex justify-between items-center"><span className="text-[10px] font-bold text-slate-500">SOLUTIONS</span><span className="text-xl font-black text-emerald-400">{solutions.length}</span></div>
+                <div className="bg-slate-950/50 p-3 rounded-xl border border-slate-800 flex justify-between items-center"><span className="text-[10px] font-bold text-slate-500">EXEC TIME</span><span className="text-xl font-black text-sky-400">{elapsedTime.toFixed(0)}ms</span></div>
+              </div>
+              <div className="flex-1 overflow-y-auto custom-scrollbar space-y-2">
+                {solutions.map((sol, idx) => (
+                  <button key={idx} onClick={() => {setCurrentSolutionIndex(idx); setBoardState({ board: sol, currentRow: -1, currentCol: -1, status: 'success' });}} className={`w-full text-left p-3 rounded-xl text-[10px] font-mono border transition-all ${currentSolutionIndex === idx ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/40' : 'bg-slate-950/50 border-slate-800 text-slate-500'}`}>
+                    #{idx + 1} | {sol.join(',')}
+                  </button>
+                ))}
+              </div>
+            </section>
+          </div>
+        </div>
+      );
+    };
+
+    const root = createRoot(document.getElementById('root'));
+    root.render(<App />);
   </script>
 <script type="module" src="/index.tsx"></script>
 </body>
