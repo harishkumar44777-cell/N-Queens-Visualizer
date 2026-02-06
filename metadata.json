@@ -1,0 +1,5 @@
+{
+  "name": "N-Queens Visualizer",
+  "description": "An interactive, animated backtracking visualizer for the N-Queens problem. Watch the algorithm solve the puzzle step-by-step and explore all possible solutions with high-performance animations.",
+  "requestFramePermissions": []
+}
